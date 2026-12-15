@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import { 
   Volume2, 
@@ -29,7 +29,8 @@ export default function QuizMode({
   onToggleStar, 
   isStarred,
   onOpenScopeModal,
-  scopeTitle
+  scopeTitle,
+  isModalOpen = false
 }) {
   const [questions, setQuestions] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -74,6 +75,83 @@ export default function QuizMode({
   useEffect(() => {
     startQuiz();
   }, [vocabList]);
+
+  const currentQ = questions[currentIndex];
+
+  const handleSelectOption = useCallback((opt) => {
+    if (isAnswered || !currentQ) return;
+
+    const { target } = currentQ;
+    setSelectedOption(opt);
+    setIsAnswered(true);
+
+    const isCorrect = opt.word === target.word;
+
+    // Play pronunciation of the chosen word (or target word)
+    audioManager.playWord(opt.audio || target.audio, opt.word);
+
+    if (isCorrect) {
+      setScore(prev => prev + 1);
+    } else {
+      // Record mistake
+      onRecordMistake(target.globalId);
+      setSessionMistakes(prev => [...prev, target]);
+    }
+
+    // Trigger confetti on perfect streak or high score
+    if (isCorrect && (currentIndex + 1) === questions.length && score + 1 >= questions.length * 0.8) {
+      confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+    }
+  }, [isAnswered, currentQ, currentIndex, questions.length, score, onRecordMistake]);
+
+  const handleNext = useCallback(() => {
+    if (currentIndex + 1 < questions.length) {
+      setCurrentIndex(prev => prev + 1);
+      setSelectedOption(null);
+      setIsAnswered(false);
+    } else {
+      setIsCompleted(true);
+      if (score >= questions.length * 0.8) {
+        confetti({ particleCount: 100, spread: 80, origin: { y: 0.6 } });
+      }
+    }
+  }, [currentIndex, questions.length, score]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (isModalOpen || isCompleted || !questions.length || !currentQ || e.repeat) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const targetEl = e.target;
+      if (
+        targetEl &&
+        (targetEl.tagName === 'INPUT' ||
+          targetEl.tagName === 'TEXTAREA' ||
+          targetEl.tagName === 'SELECT' ||
+          targetEl.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (!isAnswered && ['1', '2', '3', '4'].includes(e.key)) {
+        const optionIdx = Number(e.key) - 1;
+        const opt = currentQ.options[optionIdx];
+        if (opt) {
+          e.preventDefault();
+          handleSelectOption(opt);
+        }
+        return;
+      }
+
+      if (isAnswered && e.key === 'Enter') {
+        e.preventDefault();
+        handleNext();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isModalOpen, isCompleted, questions.length, currentQ, isAnswered, handleSelectOption, handleNext]);
 
   if (!vocabList || vocabList.length === 0) {
     return (
@@ -167,49 +245,10 @@ export default function QuizMode({
     );
   }
 
-  const currentQ = questions[currentIndex];
   if (!currentQ) return null;
 
   const { target, options } = currentQ;
   const progressPercent = ((currentIndex + 1) / questions.length) * 100;
-
-  const handleSelectOption = (opt) => {
-    if (isAnswered) return;
-
-    setSelectedOption(opt);
-    setIsAnswered(true);
-
-    const isCorrect = opt.word === target.word;
-
-    // Play pronunciation of the chosen word (or target word)
-    audioManager.playWord(opt.audio || target.audio, opt.word);
-
-    if (isCorrect) {
-      setScore(prev => prev + 1);
-    } else {
-      // Record mistake
-      onRecordMistake(target.globalId);
-      setSessionMistakes(prev => [...prev, target]);
-    }
-
-    // Trigger confetti on perfect streak or high score
-    if (isCorrect && (currentIndex + 1) === questions.length && score + 1 >= questions.length * 0.8) {
-      confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
-    }
-  };
-
-  const handleNext = () => {
-    if (currentIndex + 1 < questions.length) {
-      setCurrentIndex(prev => prev + 1);
-      setSelectedOption(null);
-      setIsAnswered(false);
-    } else {
-      setIsCompleted(true);
-      if (score >= questions.length * 0.8) {
-        confetti({ particleCount: 100, spread: 80, origin: { y: 0.6 } });
-      }
-    }
-  };
 
   return (
     <div className="quiz-container">
@@ -266,6 +305,7 @@ export default function QuizMode({
               onClick={() => handleSelectOption(opt)}
               disabled={isAnswered}
             >
+              <kbd className="option-key-badge">{idx + 1}</kbd>
               <div className="option-word-container">
                 {/* Furigana on top */}
                 <span className="option-furigana">
@@ -341,6 +381,7 @@ export default function QuizMode({
             <button className="btn-next-question" onClick={handleNext}>
               <span>{currentIndex + 1 === questions.length ? 'Xem kết quả' : 'Câu tiếp theo'}</span>
               <ArrowRight size={18} />
+              <kbd className="next-key-hint">Enter ↵</kbd>
             </button>
           </div>
         </div>

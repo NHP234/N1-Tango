@@ -231,6 +231,7 @@ export default function App() {
             isStarred={isStarred}
             onOpenScopeModal={() => setIsScopeModalOpen(true)}
             scopeTitle={scopeSummaryText}
+            isModalOpen={isScopeModalOpen}
           />
         )}
 
